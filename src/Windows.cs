@@ -35,7 +35,12 @@ namespace Fenstermass {
 
         internal static List<Target> List() {
             var windows = new List<Target>();
-            uint ownProcess = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+            EachTarget(delegate(IntPtr window, uint pid, string title) { windows.Add(Target.Read(window, pid, title)); });
+            return windows;
+        }
+        internal static void EachTarget(Action<IntPtr,uint,string> visit) {
+            uint ownProcess;
+            using (var self = System.Diagnostics.Process.GetCurrentProcess()) ownProcess = (uint)self.Id;
             EnumWindows(delegate(IntPtr handle, IntPtr unused) {
                 if (!IsWindowVisible(handle)) return true;
                 uint pid;
@@ -49,10 +54,9 @@ namespace Fenstermass {
                 if (DwmInt(handle, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
                 var title = new StringBuilder(1024);
                 if (GetWindowText(handle, title, title.Capacity) != 0)
-                    windows.Add(Target.Read(handle, pid, title.ToString()));
+                    visit(handle, pid, title.ToString());
                 return true;
             }, IntPtr.Zero);
-            return windows;
         }
         internal static Rect Frame(IntPtr h) {
             Rect r;

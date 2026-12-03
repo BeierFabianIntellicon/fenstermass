@@ -25,6 +25,7 @@ namespace Fenstermass {
         readonly Grid ruler;
         readonly TextBlock ratio;
         List<Target> windows;
+        ulong? taskbarGroup;
         bool settingPreset, busy;
         int customWidth = 1440, customHeight = 900;
 
@@ -105,8 +106,49 @@ namespace Fenstermass {
         }
         void Refresh() {
             if (busy) return;
-            windows = Windows.List();
+            windows = ListGroup(taskbarGroup);
             Filter(false);
+        }
+        static List<Target> ListGroup(ulong? group) {
+            var all = Windows.List();
+            if (!group.HasValue) return all;
+            using (var resolver = new AppGroups())
+                return all.Where(w => resolver.ForWindow(w.Handle) == group).ToList();
+        }
+        internal void Open() {
+            if (!View.IsVisible || taskbarGroup.HasValue) {
+                if (taskbarGroup.HasValue) search.Clear();
+                taskbarGroup = null; Refresh();
+            }
+            Reveal();
+        }
+        void Reveal() {
+            View.Show();
+            if (View.WindowState == WindowState.Minimized) View.WindowState = WindowState.Normal;
+            View.Activate();
+        }
+        internal async void FromTaskbar(ulong group, int action) {
+            if (busy) { Reveal(); return; }
+            try {
+                var matches = ListGroup(group);
+                if (matches.Count == 1 && action != 3) {
+                    int w = action == 1 ? 1920 : 1280, h = action == 1 ? 1080 : 720;
+                    busy = true;
+                    try { await Task.Run(delegate { Windows.Resize(matches[0],w,h); }); }
+                    finally { busy = false; }
+                    if (View.IsVisible) UpdateStatus();
+                    return;
+                }
+                taskbarGroup = group;
+                windows = matches; search.Clear(); Filter(true);
+                if (action == 1) full.IsChecked = true;
+                else if (action == 2) hd.IsChecked = true;
+                else custom.IsChecked = true;
+                Reveal();
+                if (matches.Count == 0) Message("Für diesen Taskleisteneintrag ist kein skalierbares Fenster mehr geöffnet.",true);
+                else if (action == 3) { widthBox.Focus(); widthBox.SelectAll(); }
+                else targets.Focus();
+            } catch (Exception e) { Reveal(); Message(e.Message,true); }
         }
         void Filter(bool selectFirst) {
             var selected = targets.SelectedItem as Target;
